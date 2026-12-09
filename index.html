@@ -1787,26 +1787,63 @@ const P={pos:V(0,0,0),vel:V(0,0,0),vy:0,ey:0,limpT:0,yaw:0,pitch:0,crouch:0,crou
 const K={};let mouseL=false,mouseR=false,mdx=0,mdy=0;
 // =============================================================== Sichtmodell (Arme + Waffen)
 let WP=[],cur=0,act=null,trigReady=true,lastShot=0,burstLeft=0,arms;
-function makeArms(){const glove={glove:'#2a2c2f',pad:'#1a1b1d',hi:true},gm=ZG.lit(new T.MeshStandardMaterial({vertexColors:true,roughness:.85,metalness:0,envMapIntensity:.35}));
- const CM=ZG.charMats(),sl=CM[0].clone();sl.skinning=false;ZG.lit(sl);
- const hand=(pose)=>{const m=new T.Mesh(ZG.handGB(pose,glove).build(),gm);m.matrixAutoUpdate=false;m.layers.set(1);vm.add(m);return m;};
- const tubeM=(rows,fold,seed)=>{const g=ZG.tube(V(0,0,0),V(0,.27,0),rows,{fold,seed,n:14,m:18,front:V(0,0,1)}),cnt=g.attributes.position.count,c=new Float32Array(cnt*3),cc=C('#1b2130');for(let i=0;i<cnt;i++){c[i*3]=cc.r;c[i*3+1]=cc.g;c[i*3+2]=cc.b;}g.setAttribute('color',new T.BufferAttribute(c,3));
-  const m=new T.Mesh(g,sl);m.matrixAutoUpdate=false;m.layers.set(1);vm.add(m);return m;};
- arms={hR:hand('trig'),hL:hand('fore'),fR:tubeM([[0,.031,.029],[.15,.034,.031],[.55,.039,.036],[1,.044,.042]],.06,3),fL:tubeM([[0,.031,.029],[.15,.034,.031],[.55,.039,.036],[1,.044,.042]],.06,5),
-  uR:tubeM([[0,.05,.048],[1,.056,.056]],.05,7),uL:tubeM([[0,.05,.048],[1,.056,.056]],.05,9),
-  cuffR:null};
- // Uhr am linken Handgelenk
- const wb=new ZG.GB(.05);wb.cbox(-.014,-.004,-.006,.014,.004,.006,.002,C('#1a1a1a'));const wm=new T.Mesh(wb.build(),gm);wm.matrixAutoUpdate=false;wm.layers.set(1);vm.add(wm);arms.watch=wm;}
+// Spielermodell: Ärmel aus Uniformstoff mit Falten und Klettbündchen, taktische Handschuhe mit Stulpe, Uhr; dazu der eigene Körper (Plattenträger, Gürtel, Beine, Stiefel)
+const UNI={top:'#4a5363',pants:'#343a44',vest:'#2b2f34',glove:'#2b2d31',pad:'#141517'};
+function makeArms(){const glove={glove:UNI.glove,pad:UNI.pad,hi:true},gm=ZG.lit(new T.MeshStandardMaterial({vertexColors:true,roughness:.82,metalness:0,envMapIntensity:.4}));
+ const CM=ZG.charMats(),tex=(m,rep,env)=>{const c=m.clone();c.skinning=false;for(const k of['map','normalMap','roughnessMap'])if(c[k]){c[k]=c[k].clone();c[k].needsUpdate=true;c[k].repeat.set(rep,rep);}c.envMapIntensity=env;return ZG.lit(c);};
+ const sl=tex(CM[0],16,.75),glm=tex(CM[3],22,.55);sl.normalScale=V(0,0,0).set(1.4,1.4,0);glm.metalness=0;glm.roughness=.95;
+ const add=(geo,mat,parent)=>{const m=new T.Mesh(geo,mat);m.matrixAutoUpdate=false;m.layers.set(1);(parent||vm).add(m);return m;};
+ const hand=(pose)=>add(ZG.handGB(pose,glove).build(),glm);
+ const col=(g,f)=>{const p=g.attributes.position,c=new Float32Array(p.count*3),cc=new T.Color();for(let i=0;i<p.count;i++){f(p.getX(i),p.getY(i),p.getZ(i),cc);c[i*3]=cc.r;c[i*3+1]=cc.g;c[i*3+2]=cc.b;}g.setAttribute('color',new T.BufferAttribute(c,3));return g;};
+ const base=C(UNI.top),seam=base.clone().multiplyScalar(.72),hem=base.clone().multiplyScalar(.82);
+ // Unterarm: am Handgelenk gebauschtes Bündchen über der Handschuhstulpe, Naht an der Außenseite
+ const fore=(seed)=>col(ZG.tube(V(0,0,0),V(0,.27,0),[[0,.037,.034],[.04,.041,.038],[.09,.042,.039],[.13,.037,.034],[.2,.036,.033],[.5,.041,.038],[.8,.045,.043],[1,.047,.045]],{fold:.09,seed,n:22,m:26,front:V(0,0,1)}),
+  (x,y,z,c)=>{const a=Math.atan2(x,z);c.copy(y<.012?hem:base);if(Math.abs(a-1.75)<.05)c.copy(seam);if(y>.012&&y<.02)c.copy(hem);c.multiplyScalar(.94+.06*Math.sin(y*90+a*3));});
+ const upper=(seed)=>col(ZG.tube(V(0,0,0),V(0,.27,0),[[0,.05,.048],[.5,.055,.054],[1,.058,.058]],{fold:.07,seed,n:16,m:22,front:V(0,0,1)}),(x,y,z,c)=>{c.copy(base);if(Math.abs(Math.atan2(x,z)-1.75)<.05)c.copy(seam);});
+ arms={hR:hand('trig'),hL:hand('fore'),fR:add(fore(3),sl),fL:add(fore(5),sl),uR:add(upper(7),sl),uL:add(upper(9),sl)};
+ // Klettlasche am Bündchen (im Unterarm-Raum)
+ for(const sd of['R','L']){const g=new ZG.GB(.05);g.cbox(-.016,.004,.034,.016,.026,.046,.003,C('#2e343d'));g.cbox(-.012,.008,.045,.012,.022,.048,.002,C('#22272e'));add(g.build(),gm,arms['f'+sd]);}
+ // Handschuhstulpe mit Klettverschluss (im Handraum)
+ for(const sd of['R','L']){const g=new ZG.GB(.05),gc=C(UNI.glove),pc=C(UNI.pad);
+  const t=new T.CylinderGeometry(1,1.05,1,20,1,true);g.geo(t,ZG.MX(0,-.03,-.001,0,0,0,.033,.045,.027),gc);
+  g.cbox(-.022,-.05,.022,.026,-.016,.031,.004,pc);g.cbox(.018,-.05,.018,.03,-.016,.03,.003,C('#55595f'));
+  g.cbox(-.026,.005,-.019,.026,.06,-.013,.006,C('#3a3c40'));// Handflächenverstärkung
+  arms['g'+sd]=add(g.build(),glm);}
+ // Uhr: Armband, Gehäuse, Leuchtanzeige
+ const wb=new ZG.GB(.05);const band=new T.CylinderGeometry(1,1,1,22,1,true);wb.geo(band,ZG.MX(0,0,-.002,0,0,0,.0355,.016,.0295),C('#18191a'));
+ wb.cbox(-.019,-.011,.026,.019,.011,.04,.004,C('#202123'));wb.cbox(-.021,-.004,.028,-.018,.004,.036,.001,C('#5a5c60'));wb.cbox(.018,-.004,.028,.021,.004,.036,.001,C('#5a5c60'));
+ wb.box(-.013,-.007,.0401,.013,.007,.0405,new T.Color(.35,.75,.55));wb.box(-.015,-.009,.0398,.015,.009,.0401,C('#0b0c0c'));
+ arms.watch=add(wb.build(),gm);
+ // Eigener Körper (im Weltraum, Schicht 0): Kopf und Arme werden eingeklappt, die Ego-Arme ersetzen sie
+ const body=ZG.makeCharacter({top:'long',topCol:UNI.top,pants:UNI.pants,shoes:'#141518',sole:'#1e1f22',belt:'#17181a',vest:UNI.vest,patch:'#c9c7bf',glove:UNI.glove,hairStyle:'buzz',mask:'balaclava',maskCol:'#1d1f23',bulk:1.05,seed:42,hi:true,handPose:{R:'relax',L:'relax'}});
+ body.mesh.castShadow=false;body.mesh.frustumCulled=false;for(const n of['head','uaL','uaR'])body.B[n].scale.setScalar(.001);body.g.visible=false;scene.add(body.g);
+ // Gürtel mit Holster und Taschen, Knieschoner (an Knochen gehängt)
+ const J=ZG.J0;// Beinholster rechts
+ {const k=new ZG.GB(.1);k.cbox(-.035,-.2,-.05,.035,-.02,.06,.012,C('#1c1d20'));k.cbox(-.03,-.06,-.045,.03,.04,.05,.01,C('#141517'));const m=new T.Mesh(k.build(),glm);body.B.thR.add(m);m.position.set(-.09,0,0);}
+ for(const sd of['L','R']){const k=new ZG.GB(.1);k.cbox(-.06,-.05,.045,.06,.07,.085,.025,C('#1c1d20'));k.cbox(-.04,-.03,.08,.04,.05,.092,.012,C('#2c2e32'));const m=new T.Mesh(k.build(),gm);body.B['sh'+sd].add(m);m.position.set(0,-.02,0);}
+ arms.body=body;arms.bph=0;}
+// Körper: Gehen (auch rückwärts und seitlich), Ducken, leichtes Vorbeugen beim Blick nach unten
+function poseBody(dt){const b=arms&&arms.body;if(!b)return;const show=G.mode==='play'&&P.alive;b.g.visible=show;if(!show)return;const B=b.B,J0=ZG.J0;
+ b.reset();const fw=V(-Math.sin(P.yaw),0,-Math.cos(P.yaw)),rt=V(Math.cos(P.yaw),0,-Math.sin(P.yaw)),fv=P.vel.x*fw.x+P.vel.z*fw.z,sv=P.vel.x*rt.x+P.vel.z*rt.z,hs=Math.hypot(fv,sv);
+ const back=fv<-.15,sp=Math.min(1.2,hs/1.5);arms.bph+=dt*(hs>.05?2.2+hs*2.6:0)*(back?-1:1);
+ const s=Math.sin(arms.bph),c=Math.cos(arms.bph),amp=.44*Math.min(1,sp),k=P.crouch;
+ const th=[-s*amp,s*amp],sh=[Math.max(0,-c)*.85*Math.min(1,sp)+.05,Math.max(0,c)*.85*Math.min(1,sp)+.05];let hy=J0.hips.y-Math.abs(c)*.03*Math.min(1,sp);
+ for(let i=0;i<2;i++){th[i]=lerp(th[i],-1.05+th[i]*.5,k);sh[i]=lerp(sh[i],1.55+sh[i]*.4,k);}hy=lerp(hy,.56,k);
+ b.rot('thL',th[0],0,.03);b.rot('thR',th[1],0,-.03);b.rot('shL',sh[0],0,0);b.rot('shR',sh[1],0,0);b.rot('ftL',-(th[0]+sh[0])*.9,0,0);b.rot('ftR',-(th[1]+sh[1])*.9,0,0);B.hips.position.y=hy;
+ const strafe=hs>.2?clamp(Math.atan2(sv,Math.abs(fv)+.05),-1.1,1.1)*(back?-1:1):0;arms.bstr=lerp(arms.bstr||0,strafe,Math.min(1,dt*6));
+ b.rot('hips',0,-arms.bstr*.75+Math.sin(arms.bph)*.06*sp,0);const lean=.05*k+clamp(-P.pitch,0,1.4)*.14;b.rot('spine',lean*.5,arms.bstr*.4,0);b.rot('chest',lean*.5,arms.bstr*.35,0);
+ // Körper hinter dem Auge, damit man nicht in den Hals blickt; beim Ducken tiefer
+ const off=.1+smooth(.6,1.3,-P.pitch)*.13;b.g.position.set(P.pos.x-fw.x*off,P.ey-k*.04,P.pos.z-fw.z*off);b.g.rotation.set(0,P.yaw+Math.PI,0);b.upd();}
 const _A=V(0,0,0),_B=V(0,0,0),_E=V(0,0,0),_X=V(0,0,0),_Y=V(0,0,0),_Z=V(0,0,0);
 function placeSeg(mesh,A,B,zHint){_Y.subVectors(B,A);const l=_Y.length();_Y.multiplyScalar(1/l);_Z.copy(zHint).addScaledVector(_Y,-zHint.dot(_Y));if(_Z.lengthSq()<1e-5)_Z.set(0,0,1);_Z.normalize();_X.crossVectors(_Y,_Z);
  mesh.matrix.makeBasis(_X,_Y.clone().multiplyScalar(l/.27),_Z);mesh.matrix.setPosition(A);}
 const SH={R:V(.2,-.34,.14),L:V(-.24,-.4,.06)};
 function placeArm(sd,M){// M: Handrahmen im Kameraraum (Handgelenk)
  const W=_A.setFromMatrixPosition(M),Zh=V(M.elements[8],M.elements[9],M.elements[10]),Yh=V(M.elements[4],M.elements[5],M.elements[6]);
- const S=SH[sd],pole=sd==='R'?V(.8,-.9,.25):V(-.6,-1,-.1),E=ZG.ik2(S,W,.31,.3,pole,_E);
+ const S=SH[sd],pole=sd==='R'?V(.8,-.9,.25):V(-.6,-1,-.1),E=ZG.ik2(S,W,.31,.3,pole,_E);arms['g'+sd].matrix.copy(M);
  const back=W.clone().addScaledVector(Yh,-.035);// Unterarm beginnt kurz hinter dem Handgelenk
  placeSeg(arms['f'+sd],back,E,Zh);placeSeg(arms['u'+sd],E,S,Zh);
- if(sd==='L'){arms.watch.matrix.copy(M).multiply(_m4.makeTranslation(0,-.025,.028));}}
+ if(sd==='L'){arms.watch.matrix.copy(M).multiply(_m4.makeTranslation(0,-.031,.003));}}
 
 // =============================================================== Waffen des Spielers
 // Waffen nach der gespeicherten Ausrüstung bauen (beim Einsatzbeginn)
@@ -2328,7 +2365,7 @@ function update(dt){G.time+=dt;ZG.TIME.value=G.time;
  cam.updateMatrixWorld(true);
  // Waffe
  if(P.alive){if(mouseL&&(trigReady||W().D.modes[W().mode]==='AUTO'||burstLeft>0))playerFire();if(W().D.modes[W().mode]==='2-SALVE'&&burstLeft>0&&!mouseL)playerFire();}
- updateAction(dt);updateVM(dt);
+ updateAction(dt);updateVM(dt);poseBody(dt);
  // Interaktion (gehalten)
  look=P.alive?findTarget():null;if(hold.tg){if(!K.KeyF||!look||look.k!==hold.tg.k||(look.n&&look.n!==hold.tg.n)||(look.d&&look.d!==hold.tg.d)){hold={k:null,t:0};}else{hold.t+=dt;
   if(hold.tg.k==='pick'){const mv=Math.hypot(P.vel.x,P.vel.z);if(mv>.6)hold.t=Math.max(0,hold.t-dt*3);hold.tk=(hold.tk||0)-dt;if(hold.tk<=0){hold.tk=.18+Math.random()*.35;SND.tick();if(Math.random()<.25)noise(V(hold.tg.d.hx,(hold.tg.d.y||0)+1,hold.tg.d.hz),2.2,'door');}}if(hold.t>=hold.tg.hold){interact(hold.tg);hold={k:null,t:0};}}}
@@ -2399,7 +2436,7 @@ function updateVM(dt){const w=W(),D=w.D,P0=w.w.P;
   a.lerp(b,lh.k);qa.slerp(qb,lh.k);ML=new T.Matrix4().compose(a,qa,V(1,1,1));}
  if(vmK.throwT>0){ML=new T.Matrix4().compose(V(-.25,-.1-vmK.throwT*.2,-.3),Q().setFromEuler(new T.Euler(-.5,.3,.2)),V(1,1,1));}
  arms.hL.matrix.copy(ML).multiply(_m4.makeScale(-1,1,1));placeArm('R',MR);placeArm('L',ML);
- const hide=!P.alive;arms.hR.visible=arms.hL.visible=arms.fR.visible=arms.fL.visible=arms.uR.visible=arms.uL.visible=arms.watch.visible=!hide;w.w.root.visible=!hide;
+ const hide=!P.alive;arms.hR.visible=arms.hL.visible=arms.fR.visible=arms.fL.visible=arms.uR.visible=arms.uL.visible=arms.watch.visible=arms.gR.visible=arms.gL.visible=!hide;w.w.root.visible=!hide;
  // Zielfernrohr
  if(w.w.lens&&G.scopeMat){G.scopeMat.uniforms.k.value=smooth(.55,.95,P.aim);}}
 // =============================================================== Titelkamera und Rendern
